@@ -16,9 +16,18 @@ endif()
 # Expand relative path. This is important if the provided path contains a tilde (~)
 get_filename_component(CPM_DOWNLOAD_LOCATION ${CPM_DOWNLOAD_LOCATION} ABSOLUTE)
 
-file(DOWNLOAD
-     https://github.com/cpm-cmake/CPM.cmake/releases/download/v${CPM_DOWNLOAD_VERSION}/CPM.cmake
-     ${CPM_DOWNLOAD_LOCATION} EXPECTED_HASH SHA256=${CPM_HASH_SUM}
-)
+# The release carries CPM itself (cmake/CPM_<version>.cmake), so a build never fails on this one download.
+set(CPM_BUNDLED "${CMAKE_CURRENT_LIST_DIR}/CPM_${CPM_DOWNLOAD_VERSION}.cmake")
+if(EXISTS "${CPM_BUNDLED}")
+  file(SHA256 "${CPM_BUNDLED}" CPM_BUNDLED_HASH)
+endif()
+if(EXISTS "${CPM_BUNDLED}" AND CPM_BUNDLED_HASH STREQUAL CPM_HASH_SUM)
+  set(CPM_DOWNLOAD_LOCATION "${CPM_BUNDLED}")
+else()
+  file(DOWNLOAD
+       https://github.com/cpm-cmake/CPM.cmake/releases/download/v${CPM_DOWNLOAD_VERSION}/CPM.cmake
+       ${CPM_DOWNLOAD_LOCATION} EXPECTED_HASH SHA256=${CPM_HASH_SUM}
+  )
+endif()
 
 include(${CPM_DOWNLOAD_LOCATION})

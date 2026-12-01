@@ -9,7 +9,8 @@ PY="$(command -v python3)"
 "$PY" -m venv "$LSB/.build-venv"
 "$LSB/.build-venv/bin/pip" install --quiet jinja2 jsonschema ruamel.yaml
 export VIRTUAL_ENV="$LSB/.build-venv" PATH="$LSB/.build-venv/bin:$PATH"
-python tools/build.py
+# the build downloads its libraries from GitHub; one failed download should not end Setup, so try once more
+python tools/build.py || { echo "The build stopped. Trying once more..."; python tools/build.py; }
 for p in xi_connect xi_search xi_world xi_map; do
   [ -x "$LSB/$p" ] || { echo "Build finished but $p is missing."; exit 1; }
 done
