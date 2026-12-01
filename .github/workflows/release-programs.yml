@@ -76,7 +76,7 @@ jobs:
         working-directory: Server/lsb
         run: |
           # CMake picks the Python that setup-python installed, so the code generator's packages go there
-          python -m pip install --quiet -r tools/requirements.txt
+          python -m pip install --quiet jinja2 jsonschema ruamel.yaml
           python tools/build.py
 
       - name: Package Server/programs/${{ matrix.os }}
