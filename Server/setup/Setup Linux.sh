@@ -39,8 +39,12 @@ if command -v apt-get >/dev/null; then
   sudo apt-get install -y git python3 python3-tk python3-venv python3-pip cmake ninja-build pkg-config libluajit-5.1-dev \
        libzmq3-dev libssl-dev zlib1g-dev libzstd-dev libdwarf-dev mariadb-server mariadb-client libmariadb-dev-compat binutils-dev \
        || { echo "Installing packages did not work."; pause; exit 1; }
-  for v in 15 14 13; do sudo apt-get install -y "g++-$v" >/dev/null 2>&1 && { export CC="gcc-$v" CXX="g++-$v"; break; }; done
-  [ -z "$CXX" ] && sudo apt-get install -y g++
+  # newest compiler pair the system offers; g++-N alone no longer brings the gcc-N command, so install both and check both
+  for v in 15 14 13; do
+    sudo apt-get install -y "gcc-$v" "g++-$v" >/dev/null 2>&1
+    if command -v "gcc-$v" >/dev/null && command -v "g++-$v" >/dev/null; then export CC="gcc-$v" CXX="g++-$v"; break; fi
+  done
+  [ -z "$CXX" ] && sudo apt-get install -y gcc g++
 elif command -v dnf >/dev/null; then
   sudo dnf install -y git python3 python3-tkinter gcc-c++ cmake ninja-build pkgconf luajit-devel zeromq-devel openssl-devel \
        zlib-devel libzstd-devel libdwarf-devel mariadb-server mariadb mariadb-connector-c-devel binutils-devel \

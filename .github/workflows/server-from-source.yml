@@ -31,6 +31,20 @@ jobs:
         with:
           fetch-depth: 1
 
+      # Players install from the release zip, which holds files the repo does not (navmeshes, the release's own
+      # settings/*.lua, generated files). Lay the release under the repo: repo files win, nothing is overwritten.
+      - name: Release files under the repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.2 -p FFXI-2016.zip -D "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/rel"
+          unzip -q "$RUNNER_TEMP/FFXI-2016.zip" 'FFXI 2016/Server/*' -d "$RUNNER_TEMP/rel"
+          rm "$RUNNER_TEMP/FFXI-2016.zip"
+          cp -Rn "$RUNNER_TEMP/rel/FFXI 2016/Server/." Server/
+          rm -rf "$RUNNER_TEMP/rel"
+          ls Server/lsb/settings
+
       - name: Setup (Linux), the player's own script
         if: runner.os == 'Linux'
         run: |
@@ -46,7 +60,7 @@ jobs:
 
       - name: Python for the next steps
         run: |
-          if command -v py >/dev/null; then echo "PY=py -3" >> "$GITHUB_ENV"; else echo "PY=python3" >> "$GITHUB_ENV"; fi
+          if command -v py >/dev/null 2>&1; then echo "PY=py -3" >> "$GITHUB_ENV"; else echo "PY=python3" >> "$GITHUB_ENV"; fi
 
       - name: Start the server the way the Server App does
         timeout-minutes: 20
@@ -64,14 +78,14 @@ jobs:
           "$exe" --keep-going --file 'ffxi2016' --output tests.ctrf.json
 
       - name: Map server still running
-        if: always()
+        if: always() && env.PY != ''
         run: |
           cd Server
           $PY server_control.py status | tee status.txt
           grep -Eiq 'map server.*\bon\b' status.txt
 
       - name: Stop the server
-        if: always()
+        if: always() && env.PY != ''
         run: cd Server && $PY server_control.py stop || true
 
       - name: Keep the logs
