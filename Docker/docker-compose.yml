@@ -1,0 +1,24 @@
+# FFXI 2016 server in Docker. From the release folder:
+#   cp Docker/.env.example Docker/.env   (then set WEBUI_PASSWORD in it)
+#   docker compose -f Docker/docker-compose.yml up -d --build
+services:
+  ffxi:
+    build:
+      context: ..
+      dockerfile: Docker/Dockerfile
+    image: ffxi-2016-server:local
+    container_name: ffxi-2016-server
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    # Host networking: the server hands the PS2 an address from the machine's own network; a container's private
+    # 172.x address would be unreachable for players. Ports: TCP 54001, 54242, 54460, UDP 54240, web page WEBUI_PORT.
+    network_mode: host
+    env_file: .env
+    volumes:
+      - ffxi-data:/ffxi/Server/data               # database, profiles, roles, chat, backups, logs
+      - ffxi-settings:/ffxi/Server/lsb/settings   # rates and rules (main.lua, map.lua)
+
+volumes:
+  ffxi-data:
+  ffxi-settings:

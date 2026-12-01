@@ -186,9 +186,54 @@ jobs:
           path: Server/data/logs/
           if-no-files-found: ignore
 
+  docker:
+    name: docker image
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Release files under the repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$RELEASE_TAG" -p "$RELEASE_ZIP" -D "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/rel"
+          unzip -q "$RUNNER_TEMP/$RELEASE_ZIP" 'FFXI 2016/Server/*' -d "$RUNNER_TEMP/rel"
+          rm "$RUNNER_TEMP/$RELEASE_ZIP"
+          cp -Rn "$RUNNER_TEMP/rel/FFXI 2016/Server/." Server/
+          rm -rf "$RUNNER_TEMP/rel" Server/programs/linux
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: programs-linux
+          path: Server/programs/linux
+
+      - name: Build, start, check and stop the container
+        run: |
+          find Server/programs/linux -type f -exec chmod a+x {} +
+          printf 'WEBUI_PASSWORD=ci-check\nWEBUI_PORT=8080\n' > Docker/.env
+          docker compose -f Docker/docker-compose.yml up -d --build
+          for i in $(seq 1 60); do
+            docker exec ffxi-2016-server python3 /ffxi/Server/server_control.py status > status.txt 2>&1 || true
+            grep -Eq 'Map server.* on$' status.txt && break
+            sleep 5
+          done
+          cat status.txt
+          curl -fsS -u admin:ci-check -o /dev/null -w 'web page: HTTP %{http_code}\n' http://127.0.0.1:8080/
+          grep -Eq 'Map server.* on$' status.txt
+          docker compose -f Docker/docker-compose.yml down
+
+      - name: Container log
+        if: always()
+        run: docker logs ffxi-2016-server 2>&1 | tail -80 || true
+
   publish:
     name: publish to the ${{ github.event.inputs.publish && 'v1.2' }} release
-    needs: [build, clean-linux]
+    needs: [build, clean-linux, docker]
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-24.04
     permissions:

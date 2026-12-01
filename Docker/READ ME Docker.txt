@@ -1,0 +1,22 @@
+FFXI 2016 SERVER IN DOCKER
+Fan Project by Habex. Docker setup and web page by phoenixbearded
+(https://github.com/phoenixbearded/ffxi-docker-slim-PS2, GPL-3.0).
+==================================================================
+
+Runs the server on a Linux machine or NAS without a desktop. It uses the ready-made Linux
+programs in Server/programs/linux, so building the image takes a minute or two.
+
+NEEDS  Docker with Compose, on 64-bit Intel/AMD Linux.
+
+START  In the release folder (the one holding "Server"):
+         cp Docker/.env.example Docker/.env
+         (open Docker/.env and set WEBUI_PASSWORD)
+         docker compose -f Docker/docker-compose.yml up -d --build
+       The web page is at http://<this machine>:8080 (user admin). Make profiles there.
+
+PLAY   In the game sign-in page, ServerIP is the address of the machine running Docker,
+       ServerPort 54001. Open TCP 54001, 54242, 54460 and UDP 54240 in its firewall.
+
+STOP   docker compose -f Docker/docker-compose.yml down   (your data stays in the ffxi-data volume)
+
+The web page has no HTTPS: use it on your home network only, or behind a TLS proxy.
