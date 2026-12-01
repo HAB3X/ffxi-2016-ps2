@@ -328,19 +328,6 @@ elseif(UNIX)
         )
     endif()
 endif()
-    if(XI_SYSTEM_LIBDWARF_FOUND)
-        set(XI_EXTERNAL_LIBDWARF ON)
-    else()
-        set(XI_EXTERNAL_LIBDWARF OFF)
-    endif()
-    message(STATUS "cpptrace system libdwarf: ${XI_EXTERNAL_LIBDWARF}")
-    list(APPEND CPPTRACE_SYMBOL_OPTIONS
-        "CPPTRACE_GET_SYMBOLS_WITH_ADDR2LINE OFF"
-        "CPPTRACE_GET_SYMBOLS_WITH_LIBDWARF ON"
-        "CPPTRACE_USE_EXTERNAL_LIBDWARF ${XI_EXTERNAL_LIBDWARF}"
-        "CPPTRACE_FIND_LIBDWARF_WITH_PKGCONFIG ${XI_EXTERNAL_LIBDWARF}"
-    )
-endif()
 
 CPMAddPackage(
     NAME cpptrace
