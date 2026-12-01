@@ -154,7 +154,28 @@ def platform_dirs():
         return ['mac-arm64', 'mac-intel'] if ARCH == 'arm64' else ['mac-intel']
     if WINDOWS:
         return ['windows']                  # 64-bit Windows 10 / 11 (Windows 11 on ARM runs them too)
-    return ['linux'] if ARCH == 'x86_64' else []
+    return ['linux'] if ARCH == 'x86_64' and _linux_included_runs() else []
+
+
+_LINUX_RUNS = None
+
+
+def _linux_included_runs():
+    """Linux: True when the included programs (Server/programs/linux) can load here. They are built on Ubuntu 24.04
+    and bring their own libraries, but the C library comes from this computer and must be that new (glibc 2.39:
+    Ubuntu 24.04, Debian 13, Fedora 40, Mint 22, Arch and newer). On an older system Setup builds them instead."""
+    global _LINUX_RUNS
+    if _LINUX_RUNS is None:
+        exe = os.path.join(SERVER, 'programs', 'linux', 'xi_map')
+        _LINUX_RUNS = False
+        if os.path.isfile(exe):
+            try:
+                r = subprocess.run(['ldd', exe], capture_output=True, text=True, timeout=30)
+                text = r.stdout + r.stderr
+                _LINUX_RUNS = r.returncode == 0 and 'not found' not in text and "version `GLIBC" not in text
+            except (OSError, subprocess.SubprocessError):
+                _LINUX_RUNS = False
+    return _LINUX_RUNS
 
 
 def _included(*parts):
@@ -939,6 +960,11 @@ def main(argv):
             start()
         elif cmd == 'stop':
             stop()
+        elif cmd == 'included':                              # Setup: do the included programs and database run here?
+            m = find_mariadb()
+            ok = any(os.path.isfile(p) for p in _included('xi_map' + EXE)) and bool(m and m['base'])
+            print('The included server programs run on this computer.' if ok else 'The included server programs do not run here.')
+            return 0 if ok else 1
         elif cmd == 'status':
             st = status()
             print('Server is ON' if st['on'] else 'Server is OFF' + (' (partly on)' if st['any'] else ''))

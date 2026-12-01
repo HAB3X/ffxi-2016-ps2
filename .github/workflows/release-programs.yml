@@ -1,0 +1,238 @@
+# Builds the ready-made Windows and Linux server programs (with their database) that the release ships, so players on
+# Windows and Linux only need Python, as on a Mac. Each build is tested: the packaged server starts the way the
+# Server App starts it, and brand-new characters of every nation enter their starting towns. The Linux programs are
+# also started on clean Ubuntu, Debian, Fedora and Arch systems that have nothing but Python.
+# Run by hand with "publish" ticked to put the result into the v1.2 release zip (FFXI-2016.zip).
+name: Release programs
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Replace FFXI-2016.zip in the v1.2 release with the tested result'
+        type: boolean
+        default: false
+  push:
+    paths:
+      - 'Server/**'
+      - '.github/workflows/release-programs.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RELEASE_TAG: v1.2
+  RELEASE_ZIP: FFXI-2016.zip
+
+jobs:
+  build:
+    name: build ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows
+            runner: windows-2025
+          - os: linux
+            runner: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      # Players install from the release zip, which holds files the repo does not (navmeshes, generated files).
+      # Lay the release under the repo: repo files win, nothing of the repo is overwritten.
+      - name: Release files under the repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$RELEASE_TAG" -p "$RELEASE_ZIP" -D "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/rel"
+          unzip -q "$RUNNER_TEMP/$RELEASE_ZIP" 'FFXI 2016/Server/*' -d "$RUNNER_TEMP/rel"
+          rm "$RUNNER_TEMP/$RELEASE_ZIP"
+          cp -Rn "$RUNNER_TEMP/rel/FFXI 2016/Server/." Server/
+          rm -rf "$RUNNER_TEMP/rel" Server/programs/windows Server/programs/linux
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git cmake ninja-build pkg-config libluajit-5.1-dev libzmq3-dev libssl-dev zlib1g-dev \
+            libzstd-dev libdwarf-dev libmariadb-dev-compat binutils-dev gcc-14 g++-14 patchelf
+          echo "CC=gcc-14" >> "$GITHUB_ENV"
+          echo "CXX=g++-14" >> "$GITHUB_ENV"
+
+      - name: Build the game servers
+        working-directory: Server/lsb
+        run: |
+          python -m venv .build-venv
+          if [ -d .build-venv/Scripts ]; then BIN=.build-venv/Scripts; else BIN=.build-venv/bin; fi
+          "$BIN/python" -m pip install --quiet jinja2 jsonschema ruamel.yaml
+          export VIRTUAL_ENV="$PWD/.build-venv" PATH="$PWD/$BIN:$PATH"
+          python tools/build.py
+
+      - name: Package Server/programs/${{ matrix.os }}
+        run: |
+          python -m pip install --quiet pefile
+          python Server/setup/package_programs.py ${{ matrix.os }}
+
+      - name: Use only the packaged programs
+        run: |
+          mkdir -p "$RUNNER_TEMP/built"
+          for p in xi_connect xi_search xi_world xi_map; do mv Server/lsb/$p* "$RUNNER_TEMP/built/" 2>/dev/null || true; done
+          python Server/server_control.py included
+
+      - name: Start the server the way the Server App does
+        timeout-minutes: 20
+        run: |
+          python Server/server_control.py start
+          python Server/server_control.py status | tee status.txt
+          grep -Eq 'Map server.* on$' status.txt
+
+      - name: New characters enter the world (xi_test)
+        timeout-minutes: 30
+        working-directory: Server/lsb
+        run: |
+          exe=./xi_test; [ -f xi_test.exe ] && exe=./xi_test.exe
+          "$exe" --keep-going --file 'ffxi2016' --output tests.ctrf.json
+
+      - name: Map server still running
+        run: |
+          python Server/server_control.py status | tee status.txt
+          grep -Eq 'Map server.* on$' status.txt
+
+      - name: Stop the server
+        if: always()
+        run: python Server/server_control.py stop || true
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-${{ matrix.os }}
+          path: |
+            Server/data/logs/
+            Server/lsb/log/
+            Server/lsb/tests.ctrf.json
+          if-no-files-found: ignore
+
+      - name: Keep the programs
+        uses: actions/upload-artifact@v7
+        with:
+          name: programs-${{ matrix.os }}
+          path: Server/programs/${{ matrix.os }}/
+          if-no-files-found: error
+
+  clean-linux:
+    name: clean ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:24.04', 'debian:trixie', 'fedora:latest', 'archlinux:latest']
+    container: ${{ matrix.image }}
+    steps:
+      - name: Python only (what a player has)
+        run: |
+          if command -v apt-get >/dev/null; then apt-get update && apt-get install -y python3 procps git ca-certificates curl unzip
+          elif command -v dnf >/dev/null; then dnf install -y python3 procps-ng git unzip findutils
+          elif command -v pacman >/dev/null; then pacman -Sy --noconfirm python procps-ng git unzip; fi
+
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Release files under the repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL -o /tmp/rel.zip -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' \
+            "$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${{ github.repository }}/releases/tags/$RELEASE_TAG" \
+               | python3 -c "import json,sys; print([a['url'] for a in json.load(sys.stdin)['assets'] if a['name']=='$RELEASE_ZIP'][0])")"
+          mkdir -p /tmp/rel && unzip -q /tmp/rel.zip 'FFXI 2016/Server/*' -d /tmp/rel && rm /tmp/rel.zip
+          cp -Rn "/tmp/rel/FFXI 2016/Server/." Server/ && rm -rf /tmp/rel Server/programs/linux
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: programs-linux
+          path: Server/programs/linux
+
+      - name: Start, check and stop as a normal user
+        run: |
+          chmod -R a+rX . && find Server/programs/linux -type f -exec chmod a+x {} +
+          useradd -m player 2>/dev/null || useradd player
+          chown -R player "$GITHUB_WORKSPACE"
+          su player -c "cd '$GITHUB_WORKSPACE/Server' && python3 server_control.py included && python3 server_control.py start \
+            && python3 server_control.py status | tee /tmp/status.txt && grep -Eq 'Map server.* on$' /tmp/status.txt; rc=\$?; \
+            python3 server_control.py stop; exit \$rc"
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-clean-${{ strategy.job-index }}
+          path: Server/data/logs/
+          if-no-files-found: ignore
+
+  publish:
+    name: publish to the ${{ github.event.inputs.publish && 'v1.2' }} release
+    needs: [build, clean-linux]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: programs-windows
+          path: programs-windows
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: programs-linux
+          path: programs-linux
+
+      - name: Make the new release zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$RELEASE_TAG" -p "$RELEASE_ZIP" -D "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP" && unzip -q "$RELEASE_ZIP" && rm "$RELEASE_ZIP"
+          R="$RUNNER_TEMP/FFXI 2016"
+          # this computer's files that never belong in a copy for other people (as make_share_copy.py leaves out)
+          rm -rf "$R/Server/data" "$R/Server/lsb/log" "$R/Server/lsb/.build-venv"
+          rm -f "$R/Server/lsb/login.cert" "$R/Server/lsb/login.key" "$R/Server/lsb/app_bridge.alive" \
+                "$R/Server/lsb/app_bridge.queue" "$R/Server/lsb/app_roles.lua"
+          # the repo's files are newer than the release's
+          cd "$GITHUB_WORKSPACE"
+          git ls-files -z | grep -zv -e '^\.github/' -e '^\.gitignore$' -e '^README\.md$' \
+            | xargs -0 -I{} sh -c 'mkdir -p "$(dirname "$1/{}")" && cp -p "{}" "$1/{}"' _ "$R"
+          cp "$R/Server/lsb/settings/network.lua.template" "$R/Server/lsb/settings/network.lua"
+          rm -rf "$R/Server/programs/windows" "$R/Server/programs/linux"
+          cp -R programs-windows "$R/Server/programs/windows"
+          cp -R programs-linux "$R/Server/programs/linux"
+          find "$R/Server/programs/linux" -type f \( -name 'xi_*' -o -path '*/bin/*' -o -name '*.so*' -o -name 'mariadb-install-db' \) -exec chmod 755 {} +
+          find "$R" \( -name '__pycache__' -o -name '.DS_Store' \) -prune -exec rm -rf {} +
+          cd "$RUNNER_TEMP" && rm -f "$RELEASE_ZIP" && zip -qr -9 -X "$RELEASE_ZIP" "FFXI 2016"
+          ls -la "$RELEASE_ZIP"
+
+      - name: Replace the zip in the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/$RELEASE_ZIP" --clobber

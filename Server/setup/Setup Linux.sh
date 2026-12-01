@@ -13,7 +13,10 @@ echo
 pause() { read -r -p "Press Return to close this window."; }
 # Usually NOT needed on a 64-bit Intel/AMD PC: the release comes with the database and the game server programs.
 # Then only Python's window toolkit (Tk) may be missing.
-if [ "$(uname -m)" = "x86_64" ] && [ -x "$SERVER/programs/linux/xi_map" ] && [ -x "$SERVER/programs/linux/mariadb/bin/mariadbd" ]; then
+# They run on 64-bit Intel/AMD Linux with glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40, Mint 22, Arch...);
+# server_control.py checks this computer can load them.
+if [ "$(uname -m)" = "x86_64" ] && [ -x "$SERVER/programs/linux/xi_map" ] && [ -x "$SERVER/programs/linux/mariadb/bin/mariadbd" ] \
+   && { ! command -v python3 >/dev/null || python3 "$SERVER/server_control.py" included >/dev/null 2>&1; }; then
   echo "This computer uses the database and game server programs that come with the release."
   if ! python3 -c "import tkinter" >/dev/null 2>&1; then
     echo "Installing Python's window toolkit (asks for your password)..."
