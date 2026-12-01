@@ -1531,6 +1531,9 @@ class ZoneClient:
                     p = r
                     if not p:
                         break
+                    if len(p) >= 2 and (p[0] | p[1] << 8) & 0x1FF != pid:
+                        pid = (p[0] | p[1] << 8) & 0x1FF       # a hook swapped in another packet: the old id's hooks stop
+                        break
             if p:
                 out.append((pid, p))
         return out, changed

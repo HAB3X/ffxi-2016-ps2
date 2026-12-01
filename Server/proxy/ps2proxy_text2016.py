@@ -13,7 +13,10 @@ so the event guard sees 2016 actor ids). Nothing here touches the 2012 build: th
         event id is in neither the actor's block nor the zone's own block of the 2016 event DAT (5820+zone /
         83671+zone-256; maps/events_2016.json) is dropped, and an event end (c2s 0x05B, Mode End,
         option 0x40000000 = "cancelled") is sent to the server in the client's next frame, so the server
-        finishes the event and releases the player (0x052). Nothing progresses for such events. (The client sends only
+        finishes the event (quest steps whose finish handler ignores the option still move on). The dropped
+        event is replaced by the server's own release (0x052 Mode Standard, what LSB sends when an NPC has nothing
+        to say), so the client gets control back at once and never depends on the event end reaching the server
+        (issue #6: players were left waiting under a "?" until they were kicked). (The client sends only
         empty frames while it waits, so the event end is added to its next frame: ZoneClient.run_hooks is wrapped.)
         If the 2016 file has the event under ANOTHER actor of the zone, the event is sent under that actor instead
         (PS2PROXY_EVREWRITE=0 switches this off).
@@ -32,6 +35,7 @@ GUARD = os.environ.get('PS2PROXY_EVGUARD', '1') != '0'
 REWRITE = os.environ.get('PS2PROXY_EVREWRITE', '1') != '0'     # event under another actor: send it there
 ZONE_BLOCK = 0x7FFFFFF0
 CANCEL = 0x40000000
+RELEASE_STANDARD = 0                                            # s2c 0x052 Mode: the client's standard control back
 
 _TEXT = None
 _EV = None
@@ -168,7 +172,8 @@ def _guard(ctx, pkt, pid):
     ctx.log(ctx.tag, 't16   event %d (file %d) for actor %d not in the 2016 data: dropped, event end (cancel) queued '
                      'for the server' % (event, efile, actor))
     STATS['event dropped'] = STATS.get('event dropped', 0) + 1
-    return b''
+    # in its place, the release LSB sends when an NPC has no event: the client is free again straight away
+    return struct.pack('<HHI', 0x052 | ((8 // 4) << 9), _u16(pkt, 2), RELEASE_STANDARD)
 
 
 def s2c_032(ctx, pkt):
@@ -263,7 +268,8 @@ def unit_tests():
     r = s2c_032(c, struct.pack('<HHIHHHH', 0x32 | (0x14 // 4) << 9, 0, 17719503, 207, 230, 650, 0) + bytes(4))
     ok.append(('event under other actor rewritten', _u32(r, 4) == 17719504 and _u16(r, 8) == 0x0D0))
     ev_bad = struct.pack('<HHIHHHH', 0x32 | (0x14 // 4) << 9, 0, 17719503, 207, 230, 999, 0) + bytes(4)
-    ok.append(('missing event dropped', s2c_032(c, ev_bad) == b''))
+    rel = s2c_032(c, ev_bad)
+    ok.append(('missing event -> release', len(rel) == 8 and _u16(rel, 0) == 0x052 | (2 << 9) and _u32(rel, 4) == 0))
     q = _take_inject(c)
     e = q[0][1] if q else b''
     ok.append(('event end queued', len(e) == 0x14 and _u16(e, 0) & 0x1FF == 0x5B and _u32(e, 4) == 17719503
@@ -271,7 +277,7 @@ def unit_tests():
     ok.append(('queue emptied', _take_inject(c) == []))
     ok.append(('other zone file passes', event_known(5, 1, 1) is None))
     e34 = bytearray(0x30); struct.pack_into('<I', e34, 4, 17719503); struct.pack_into('<HHH', e34, 0x28, 207, 230, 777)
-    ok.append(('0x034 missing dropped', s2c_034(c, bytes(e34)) == b''))
+    ok.append(('0x034 missing -> release', _u16(s2c_034(c, bytes(e34)), 0) & 0x1FF == 0x052))
     for n, v in ok:
         print('  %-32s %s' % (n, 'PASS' if v else 'FAIL'))
     _TEXT = _EV = None
