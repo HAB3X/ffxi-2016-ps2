@@ -75,10 +75,8 @@ jobs:
       - name: Build the game servers
         working-directory: Server/lsb
         run: |
-          python -m venv .build-venv
-          if [ -d .build-venv/Scripts ]; then BIN=.build-venv/Scripts; else BIN=.build-venv/bin; fi
-          "$BIN/python" -m pip install --quiet jinja2 jsonschema ruamel.yaml
-          export VIRTUAL_ENV="$PWD/.build-venv" PATH="$PWD/$BIN:$PATH"
+          # CMake picks the Python that setup-python installed, so the code generator's packages go there
+          python -m pip install --quiet -r tools/requirements.txt
           python tools/build.py
 
       - name: Package Server/programs/${{ matrix.os }}
