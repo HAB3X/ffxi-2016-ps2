@@ -32,7 +32,7 @@ if [ "$(uname -m)" = "x86_64" ] && [ -x "$SERVER/programs/linux/xi_map" ] && [ -
   echo "Setup is finished. Go back to the FFXI Server window and click \"Check again\"."
   pause; exit 0
 fi
-echo "This computer is not a 64-bit Intel/AMD PC, so the game servers are built here (20-60 minutes)."
+echo "The release has no ready-made game servers for this computer, so they are built here (20-60 minutes)."
 echo
 if command -v apt-get >/dev/null; then
   sudo apt-get update

@@ -304,12 +304,23 @@ if(APPLE)
         "CPPTRACE_GET_SYMBOLS_WITH_ADDR2LINE ON"
     )
 elseif(UNIX)
-    # Linux: resolve in-process with libdwarf.
+    # Linux: resolve in-process with libdwarf. The system's copy when pkg-config knows it; otherwise
+    # (e.g. Ubuntu 24.04, whose libdwarf-dev ships no .pc file) cpptrace fetches and builds its own.
+    find_package(PkgConfig QUIET)
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(XI_SYSTEM_LIBDWARF QUIET libdwarf)
+    endif()
+    if(XI_SYSTEM_LIBDWARF_FOUND)
+        set(XI_EXTERNAL_LIBDWARF ON)
+    else()
+        set(XI_EXTERNAL_LIBDWARF OFF)
+    endif()
+    message(STATUS "cpptrace system libdwarf: ${XI_EXTERNAL_LIBDWARF}")
     list(APPEND CPPTRACE_SYMBOL_OPTIONS
         "CPPTRACE_GET_SYMBOLS_WITH_ADDR2LINE OFF"
         "CPPTRACE_GET_SYMBOLS_WITH_LIBDWARF ON"
-        "CPPTRACE_USE_EXTERNAL_LIBDWARF ON"
-        "CPPTRACE_FIND_LIBDWARF_WITH_PKGCONFIG ON"
+        "CPPTRACE_USE_EXTERNAL_LIBDWARF ${XI_EXTERNAL_LIBDWARF}"
+        "CPPTRACE_FIND_LIBDWARF_WITH_PKGCONFIG ${XI_EXTERNAL_LIBDWARF}"
     )
 endif()
 
