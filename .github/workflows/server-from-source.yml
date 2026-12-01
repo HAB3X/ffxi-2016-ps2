@@ -1,0 +1,86 @@
+# Builds the server from source on Windows and Linux exactly the way a player's Setup does, starts it the way the
+# Server App does, then sends brand-new characters of every nation into their starting towns (headless test players).
+# The release has no ready-made Windows or Linux server programs, so this is the path every Windows and Linux player takes.
+name: Server from source
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Server/**'
+      - '.github/workflows/server-from-source.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Setup (Linux), the player's own script
+        if: runner.os == 'Linux'
+        run: |
+          bash "Server/setup/Setup Linux.sh" < /dev/null || true    # its last line waits for Return, which fails with no keyboard
+          for p in xi_connect xi_search xi_world xi_map xi_test; do test -x "Server/lsb/$p" || { echo "missing $p"; exit 1; }; done
+
+      - name: Setup (Windows), the player's own script
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "Server\setup\Setup Windows.bat" < NUL
+          for %%p in (xi_connect xi_search xi_world xi_map xi_test) do if not exist "Server\lsb\%%p.exe" (echo missing %%p & exit /b 1)
+
+      - name: Python for the next steps
+        run: |
+          if command -v py >/dev/null; then echo "PY=py -3" >> "$GITHUB_ENV"; else echo "PY=python3" >> "$GITHUB_ENV"; fi
+
+      - name: Start the server the way the Server App does
+        timeout-minutes: 20
+        run: |
+          cd Server
+          $PY server_control.py start
+          $PY server_control.py status
+
+      - name: New characters enter the world (xi_test)
+        timeout-minutes: 30
+        run: |
+          cd Server/lsb
+          exe=./xi_test; [ -f xi_test.exe ] && exe=./xi_test.exe
+          ls -la xi_* || true
+          "$exe" --keep-going --file 'ffxi2016' --output tests.ctrf.json
+
+      - name: Map server still running
+        if: always()
+        run: |
+          cd Server
+          $PY server_control.py status | tee status.txt
+          grep -Eiq 'map server.*\bon\b' status.txt
+
+      - name: Stop the server
+        if: always()
+        run: cd Server && $PY server_control.py stop || true
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-${{ matrix.os }}
+          path: |
+            Server/data/logs/
+            Server/lsb/log/
+            Server/lsb/tests.ctrf.json
+          if-no-files-found: ignore
